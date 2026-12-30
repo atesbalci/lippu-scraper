@@ -1,6 +1,8 @@
 import puppeteer, { Browser, type Page } from 'puppeteer'
 import dotenv from 'dotenv'
 import { Telegraf } from 'telegraf'
+import { execFileSync } from 'node:child_process'
+import { rmSync } from 'node:fs'
 
 interface Item {
     id: string | null
@@ -8,6 +10,9 @@ interface Item {
 }
 
 dotenv.config()
+
+const PROFILE = `${process.env.HOME}/firefox-scraper-profile`;
+
 const bot = new Telegraf(process.env.TELEGRAM_BOT_TOKEN ?? '')
 const cache: Item[] = []
 
@@ -37,12 +42,31 @@ async function shutdown(signal: string, browser: Browser) {
     process.exit(0)
 }
 
+function killStaleFirefox(): void {
+  try {
+    // -f matches against the full command line, which contains the profile path
+    execFileSync('pkill', ['-9', '-f', `firefox.*${PROFILE}`]);
+    console.log('Killed stale Firefox process(es)');
+  } catch {
+    // pkill exits with code 1 when nothing matched, which is the normal case
+  }
+
+  // A killed Firefox leaves lock files behind that can block the next start
+  for (const f of ['lock', '.parentlock']) {
+    rmSync(`${PROFILE}/${f}`, { force: true });
+  }
+}
+
+
+
 async function main() {
     sendMessage('Bot started')
+    killStaleFirefox();
+    await new Promise((r) => setTimeout(r, 1000));
     const browser = await puppeteer.launch({
         browser: 'firefox',
         headless: true,
-        userDataDir: `${process.env.HOME}/firefox-scraper-profile`,
+        userDataDir: PROFILE,
     });
     process.on('SIGINT', () => { shutdown('SIGINT', browser).catch(console.error); });
     process.on('SIGTERM', () => { shutdown('SIGTERM', browser).catch(console.error); });
