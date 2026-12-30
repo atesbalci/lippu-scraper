@@ -2,7 +2,6 @@ import puppeteer, { Browser, type Page } from 'puppeteer'
 import dotenv from 'dotenv'
 import { Telegraf } from 'telegraf'
 import { execFileSync } from 'node:child_process'
-import { rmSync } from 'node:fs'
 
 interface Item {
     id: string | null
@@ -42,26 +41,19 @@ async function shutdown(signal: string, browser: Browser) {
     process.exit(0)
 }
 
-function killStaleFirefox(): void {
-  try {
-    // -f matches against the full command line, which contains the profile path
-    execFileSync('pkill', ['-9', '-f', `firefox.*${PROFILE}`]);
-    console.log('Killed stale Firefox process(es)');
-  } catch {
-    // pkill exits with code 1 when nothing matched, which is the normal case
-  }
-
-  // A killed Firefox leaves lock files behind that can block the next start
-  for (const f of ['lock', '.parentlock']) {
-    rmSync(`${PROFILE}/${f}`, { force: true });
+function killAllFirefox(): void {
+  for (const name of ['firefox-bin', 'firefox', 'geckodriver']) {
+    try {
+      execFileSync('pkill', ['-9', '-x', name]); // -x = exact process name
+    } catch {
+      // exit code 1 just means nothing matched
+    }
   }
 }
 
-
-
 async function main() {
     sendMessage('Bot started')
-    killStaleFirefox();
+    killAllFirefox();
     await new Promise((r) => setTimeout(r, 1000));
     const browser = await puppeteer.launch({
         browser: 'firefox',
